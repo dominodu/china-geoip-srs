@@ -37,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER=$(date -u +%Y%m%d)
+          VER=$(TZ=Asia/Shanghai date +%Y%m%d)
           echo "version=$VER"
           gh release create "$VER" geoip_cn.srs \
             --title "$VER" \
