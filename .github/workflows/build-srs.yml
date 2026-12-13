@@ -1,0 +1,45 @@
+name: Build China IP SRS from china-operator-ip
+
+# 每天北京时间 08:17（UTC 00:17）从 china-operator-ip 拉 IPv4+IPv6 原始 CIDR，
+# 编译成 sing-box 规则集，用当天日期当 tag 发 release。
+# packages fork 那边的 workflow 需设得更晚（如 UTC 00:47）以拿到当天产物。
+on:
+  schedule:
+    - cron: '17 0 * * *'   # UTC 00:17 = 北京 08:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install requests
+        run: python -m pip install --upgrade pip && pip install requests
+
+      - name: Download + compile ruleset
+        run: python build_srs.py
+
+      - name: Verify artifact
+        run: |
+          test -s geoip_cn.srs
+          head -c 3 geoip_cn.srs | grep -q SRS
+          echo "SRS size: $(wc -c < geoip_cn.srs) bytes"
+
+      - name: Create numeric-tag release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(date -u +%Y%m%d)
+          echo "version=$VER"
+          gh release create "$VER" geoip_cn.srs \
+            --title "$VER" \
+            --notes "China IPv4+IPv6 SRS from gaoyifan/china-operator-ip, built $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --target "$GITHUB_REF_NAME"
