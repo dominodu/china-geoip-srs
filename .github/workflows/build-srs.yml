@@ -1,7 +1,9 @@
-name: Build China IP SRS from china-operator-ip
+name: Build China IP SRS (merged sources)
 
-# 每天北京时间 08:17（UTC 00:17）从 china-operator-ip 拉 IPv4+IPv6 原始 CIDR，
-# 编译成 sing-box 规则集，用当天日期当 tag 发 release。
+# 每天北京时间 08:17（UTC 00:17）合并两源编译成 sing-box 规则集：
+#   1) gaoyifan/china-operator-ip 的 china.txt + china6.txt（IPv4+IPv6，BGP 观测）
+#   2) Loyalsoldier/geoip 的 cn-without-bgp.txt（登记中国但未 BGP 宣告的 v4+v6 段）
+# 去重后编译，用当天日期当 tag 发 release。
 # packages fork 那边的 workflow 需设得更晚（如 UTC 00:47）以拿到当天产物。
 on:
   schedule:
@@ -41,5 +43,5 @@ jobs:
           echo "version=$VER"
           gh release create "$VER" geoip_cn.srs \
             --title "$VER" \
-            --notes "China IPv4+IPv6 SRS from gaoyifan/china-operator-ip, built $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --notes "China IPv4+IPv6 SRS: china-operator-ip + Loyalsoldier cn-without-bgp (merged), built $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --target "$GITHUB_REF_NAME"
