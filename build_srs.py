@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Build a sing-box geoip-cn rule set (.srs) straight from gaoyifan/china-operator-ip.
+"""Build a sing-box geoip-cn rule set (.srs) from merged sources.
 
-Data source (updated daily):
-  https://github.com/gaoyifan/china-operator-ip  branch: ip-lists
-    china.txt  -> China mainland IPv4 CIDRs
-    china6.txt -> China mainland IPv6 CIDRs
+Data sources:
+  1) gaoyifan/china-operator-ip  branch: ip-lists  (updated daily)
+       china.txt  -> China mainland IPv4 CIDRs (BGP observed)
+       china6.txt -> China mainland IPv6 CIDRs (BGP observed)
+  2) Loyalsoldier/geoip  branch: release  (updated weekly)
+       text/cn-without-bgp.txt -> China-registered but non-BGP-announced CIDRs
+       (IPv4 + IPv6). This adds addresses not present in source 1.
+
+  NOTE: Loyalsoldier's cn.srs is NOT merged - it is built from the same
+  china46.txt as source 1, so merging it would only duplicate entries.
 
 Output:
   geoip_cn.srs  -> sing-box binary rule set, IPv4 + IPv6,
                    drop-in replacement for HomeProxy's geoip_cn.srs
-
-This is the same pipeline one-geoip uses daily, but pointed directly at the
-upstream data source so there is no dependency on a third-party middleman.
 
 Usage:
   python build_srs.py            # full build (download + compile)
@@ -29,6 +32,8 @@ import requests
 
 IPV4_URL = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt"
 IPV6_URL = "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"
+# Loyalsoldier: China-registered but NOT BGP-announced CIDRs (v4+v6 in one file).
+EXTRA_URL = "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/cn-without-bgp.txt"
 SING_BOX_VERSION = "1.11.5"  # proven compatible with HomeProxy's sing-box 1.15
 SING_BOX_URL = (
     f"https://github.com/SagerNet/sing-box/releases/download/v{SING_BOX_VERSION}/"
@@ -53,21 +58,31 @@ def download(url: str, dst: str) -> None:
 def collect_cidrs() -> list[str]:
     download(IPV4_URL, "china4.txt")
     download(IPV6_URL, "china6.txt")
+    download(EXTRA_URL, "cn-without-bgp.txt")
 
-    cidrs: list[str] = []
-    seen: set[str] = set()
-    for name in ("china4.txt", "china6.txt"):
+    # Per-source counts, for visibility into what each feed contributes.
+    counts: dict[str, tuple[int, int]] = {}
+    merged: set[str] = set()
+    for name in ("china4.txt", "china6.txt", "cn-without-bgp.txt"):
+        local: set[str] = set()
         with open(name, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if not line or line.startswith("#") or line in seen:
+                if not line or line.startswith("#"):
                     continue
-                seen.add(line)
-                cidrs.append(line)
+                local.add(line)
+        v4 = sum(":" not in c for c in local)
+        v6 = sum(":" in c for c in local)
+        counts[name] = (len(local), v4, v6)
+        merged |= local
 
+    for name, (total, v4, v6) in counts.items():
+        print(f"[source] {name}: {total} (IPv4 {v4}, IPv6 {v6})")
+
+    cidrs = sorted(merged)
     v4 = sum(":" not in c for c in cidrs)
     v6 = sum(":" in c for c in cidrs)
-    print(f"[cidrs] total {len(cidrs)}  (IPv4 {v4}, IPv6 {v6})")
+    print(f"[cidrs] merged total {len(cidrs)}  (IPv4 {v4}, IPv6 {v6})")
     if len(cidrs) < MIN_CIDRS:
         raise RuntimeError(f"CIDR count {len(cidrs)} < {MIN_CIDRS}; refusing to build")
     return cidrs
